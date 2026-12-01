@@ -37,6 +37,19 @@ ODH build-args use Docker versioning for tags such as `latest`, `v12.9`, or `v7.
 
 Changing the Konflux `versioningTemplate` requires updating `KONFLUX_AIPCC_VERSIONING_TEMPLATE` in `scripts/ci/validate_renovate_config.py` and its tag fixture tests.
 
+### Custom regex manager: RHOAI `params.env` (supported streams)
+
+[manifests/rhoai/base/params.env](../manifests/rhoai/base/params.env) pins released workbench images for operator ImageStreams. For still-supported streams (`*-ubi9-3-5`, `*-3-6`, `*-3-7`), values use **`tag@digest`** (for example `registry.redhat.io/rhoai/…:v3.6.0-1793421266@sha256:…`) so MintMaker can track z-stream rebuilds. Older keys (`-3-4`, `-2025-*`, …) stay digest-only and are not managed by Renovate.
+
+| Policy | Behavior |
+|--------|----------|
+| Versioning | `v3.x.y-<unix-build-id>` (optional leading `v`) — build segment bumps classify as patch-like |
+| Stream caps | `3-5` keys only accept `v3.5.*-*`; `3-6` → `v3.6.*-*`; `3-7` → `v3.7.*-*` |
+| Blocked updates | Major/minor (same as Konflux build-args on release branches); digest-only drift when the tag is unchanged |
+| Grouping | One PR per branch: **rhoai params.env supported streams** |
+
+Backfill tags before enabling the manager: `uv run python manifests/tools/backfill_rhoai_params_tags.py`. `commit.env` is not updated by Renovate yet (follow-up work).
+
 ### Base image upgrade policy
 
 | Branch / Repo | Major/minor upgrades | Patch/build upgrades |

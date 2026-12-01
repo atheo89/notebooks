@@ -70,6 +70,36 @@ ODH_BASE_IMAGE_SAMPLE_REFS = (
     "quay.io/opendatahub/odh-base-image-rocm-py312-c9s:v7.14@sha256:"
     "b0a89ae435184213d1b01e9c933fddca3da71ac49c577f89d23c7f8d4d4b2b2b",
 )
+RHOAI_PARAMS_MANAGER_DESCRIPTION = "Update supported RHOAI streams in manifests/rhoai/base/params.env"
+RHOAI_PARAMS_MANAGER_FILE_PATTERN = "/manifests\\/rhoai\\/base\\/params\\.env$/"
+RHOAI_PARAMS_MATCH_STRING_RENOVATE = (
+    r"^(?<packageName>odh-workbench-[^=]+-ubi9-3-(?:5|6|7))="
+    r"(?<depName>registry\.redhat\.io/rhoai/[^:]+):"
+    r"(?<currentValue>[^@\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})$"
+)
+RHOAI_PARAMS_MATCH_STRING = re.sub(
+    r"\(\?<([a-zA-Z][a-zA-Z0-9]*)>",
+    r"(?P<\1>",
+    RHOAI_PARAMS_MATCH_STRING_RENOVATE,
+)
+RHOAI_PARAMS_VERSIONING_TEMPLATE = (
+    r"regex:^v?(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)-(?<build>\d+)$"
+)
+RHOAI_PARAMS_VERSIONING_SAMPLE_TAGS = (
+    "v3.5.0-1786514915",
+    "v3.6.0-1793421266",
+)
+RHOAI_PARAMS_SAMPLE_REFS = (
+    (
+        "odh-workbench-jupyter-minimal-cpu-py312-ubi9-3-5="
+        "registry.redhat.io/rhoai/odh-workbench-jupyter-minimal-cpu-py312-rhel9:"
+        "v3.5.0-1786514915@sha256:4e0c3457dc3d9fd552a367f0d17f838e7021f0b479a0a1f4bfeacb7fda6375e0"
+    ),
+)
+RHOAI_PARAMS_GROUP_RULE_DESCRIPTION = "Group RHOAI params.env supported stream image updates"
+RHOAI_PARAMS_DIGEST_BLOCK_RULE_DESCRIPTION = (
+    "RHOAI params.env supported streams: digest-only (require tag promotion)"
+)
 KONFLUX_AIPCC_BASE_IMAGE_SAMPLE_REFS = (
     # Legacy RHAI-style tag on older release branches (e.g. cuda-13.0-el9.8).
     "quay.io/aipcc/base-images/cuda-13.0-el9.8:3.6.0-1791476877@sha256:"
@@ -305,6 +335,7 @@ def validate_config(config: dict[str, Any], *, config_dir: Path = ROOT / ".githu
     custom_managers = config.get("customManagers")
     errors.extend(validate_konflux_base_image_policy(custom_managers))
     errors.extend(validate_odh_base_image_policy(custom_managers, package_rules))
+    errors.extend(validate_rhoai_params_env_policy(custom_managers, package_rules))
 
     return errors
 
@@ -339,6 +370,17 @@ def _base_image_match_string_groups(image_ref: str) -> dict[str, str] | None:
     if not match:
         return None
     return match.groupdict()
+
+
+def _rhoai_params_match_string_groups(line: str) -> dict[str, str] | None:
+    match = re.fullmatch(RHOAI_PARAMS_MATCH_STRING, line)
+    if not match:
+        return None
+    return match.groupdict()
+
+
+def _rhoai_params_tag_matches_versioning(tag: str) -> bool:
+    return re.compile(r"^v?\d+\.\d+\.\d+-\d+$").fullmatch(tag) is not None
 
 
 def validate_konflux_base_image_policy(custom_managers: object) -> list[str]:
@@ -406,6 +448,87 @@ def validate_konflux_base_image_policy(custom_managers: object) -> list[str]:
                     errors.append(
                         f"Konflux BASE_IMAGE tag {tag!r} from {image_ref!r} must match versioningTemplate"
                     )
+
+    return errors
+
+
+def validate_rhoai_params_env_policy(
+    custom_managers: object,
+    package_rules: list[Any],
+) -> list[str]:
+    errors: list[str] = []
+
+    if not isinstance(custom_managers, list):
+        errors.append("customManagers must be a list")
+        return errors
+
+    rhoai_manager = next(
+        (
+            manager
+            for manager in custom_managers
+            if isinstance(manager, dict) and manager.get("description", "").startswith(RHOAI_PARAMS_MANAGER_DESCRIPTION)
+        ),
+        None,
+    )
+    if rhoai_manager is None:
+        errors.append(f"missing customManager: {RHOAI_PARAMS_MANAGER_DESCRIPTION!r}")
+        return errors
+
+    patterns = rhoai_manager.get("managerFilePatterns")
+    if patterns != [RHOAI_PARAMS_MANAGER_FILE_PATTERN]:
+        errors.append(
+            "RHOAI params.env customManager managerFilePatterns must be "
+            f"{[RHOAI_PARAMS_MANAGER_FILE_PATTERN]!r}, got {patterns!r}"
+        )
+    if rhoai_manager.get("versioningTemplate") != RHOAI_PARAMS_VERSIONING_TEMPLATE:
+        errors.append(
+            "RHOAI params.env customManager must use versioningTemplate "
+            f"{RHOAI_PARAMS_VERSIONING_TEMPLATE!r}, got {rhoai_manager.get('versioningTemplate')!r}"
+        )
+
+    for tag in RHOAI_PARAMS_VERSIONING_SAMPLE_TAGS:
+        if not _rhoai_params_tag_matches_versioning(tag):
+            errors.append(f"RHOAI params.env versioning must accept sample tag {tag!r}")
+
+    match_strings = rhoai_manager.get("matchStrings")
+    if not isinstance(match_strings, list) or not match_strings:
+        errors.append("RHOAI params.env customManager must define matchStrings")
+    elif isinstance(match_strings[0], str):
+        for sample in RHOAI_PARAMS_SAMPLE_REFS:
+            groups = _rhoai_params_match_string_groups(sample)
+            if groups is None:
+                errors.append(f"RHOAI params.env matchStrings must parse sample ref {sample!r}")
+                continue
+            tag = groups.get("currentValue")
+            if not isinstance(tag, str) or not _rhoai_params_tag_matches_versioning(tag):
+                errors.append(f"RHOAI params.env tag {tag!r} from {sample!r} must match versioningTemplate")
+
+    group_rule = next(
+        (
+            rule
+            for rule in package_rules
+            if isinstance(rule, dict) and rule.get("description", "").startswith(RHOAI_PARAMS_GROUP_RULE_DESCRIPTION)
+        ),
+        None,
+    )
+    if group_rule is None:
+        errors.append(f"missing packageRule: {RHOAI_PARAMS_GROUP_RULE_DESCRIPTION!r}")
+    elif group_rule.get("pinDigests") is not True:
+        errors.append("RHOAI params.env group rule must set pinDigests: true")
+
+    digest_block = next(
+        (
+            rule
+            for rule in package_rules
+            if isinstance(rule, dict)
+            and rule.get("description", "").startswith(RHOAI_PARAMS_DIGEST_BLOCK_RULE_DESCRIPTION)
+        ),
+        None,
+    )
+    if digest_block is None:
+        errors.append(f"missing packageRule: {RHOAI_PARAMS_DIGEST_BLOCK_RULE_DESCRIPTION!r}")
+    elif digest_block.get("enabled") is not False:
+        errors.append("RHOAI params.env digest-only block rule must set enabled: false")
 
     return errors
 

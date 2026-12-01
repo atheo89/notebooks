@@ -3,6 +3,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from scripts.ci.validate_renovate_config import (
+    RHOAI_PARAMS_DIGEST_BLOCK_RULE_DESCRIPTION,
+    RHOAI_PARAMS_GROUP_RULE_DESCRIPTION,
+    RHOAI_PARAMS_MANAGER_DESCRIPTION,
+    RHOAI_PARAMS_MANAGER_FILE_PATTERN,
+    RHOAI_PARAMS_MATCH_STRING_RENOVATE,
+    RHOAI_PARAMS_VERSIONING_TEMPLATE,
     CENTOS_STREAM_ALLOWED_VERSIONS,
     CENTOS_STREAM_RULE_DESCRIPTION,
     EXPECTED_COMMIT_MESSAGE_PREFIX,
@@ -77,6 +83,35 @@ def konflux_base_image_custom_manager() -> dict[str, Any]:
     }
 
 
+def rhoai_params_env_custom_manager() -> dict[str, Any]:
+    return {
+        "customType": "regex",
+        "description": RHOAI_PARAMS_MANAGER_DESCRIPTION,
+        "managerFilePatterns": [RHOAI_PARAMS_MANAGER_FILE_PATTERN],
+        "matchStrings": [RHOAI_PARAMS_MATCH_STRING_RENOVATE],
+        "versioningTemplate": RHOAI_PARAMS_VERSIONING_TEMPLATE,
+    }
+
+
+def rhoai_params_env_group_rule() -> dict[str, Any]:
+    return {
+        "description": RHOAI_PARAMS_GROUP_RULE_DESCRIPTION,
+        "matchManagers": ["custom.regex"],
+        "matchDatasources": ["docker"],
+        "matchPackageNames": ["/^odh-workbench-.*-ubi9-3-(?:5|6|7)$/"],
+        "pinDigests": True,
+    }
+
+
+def rhoai_params_env_digest_block_rule() -> dict[str, Any]:
+    return {
+        "description": RHOAI_PARAMS_DIGEST_BLOCK_RULE_DESCRIPTION,
+        "matchManagers": ["custom.regex"],
+        "matchUpdateTypes": ["digest"],
+        "enabled": False,
+    }
+
+
 def odh_base_image_custom_manager() -> dict[str, Any]:
     return {
         "customType": "regex",
@@ -136,10 +171,16 @@ def minimal_valid_config(*extra_rules: dict[str, Any]) -> dict[str, Any]:
     package_rules.append(odh_base_image_disable_rule())
     package_rules.append(odh_base_image_enable_rule())
     package_rules.append(odh_base_image_tag_bump_block_rule())
+    package_rules.append(rhoai_params_env_group_rule())
+    package_rules.append(rhoai_params_env_digest_block_rule())
     package_rules.extend(extra_rules)
     return {
         "enabledManagers": list(REQUIRED_ENABLED_MANAGERS),
-        "customManagers": [konflux_base_image_custom_manager(), odh_base_image_custom_manager()],
+        "customManagers": [
+            konflux_base_image_custom_manager(),
+            odh_base_image_custom_manager(),
+            rhoai_params_env_custom_manager(),
+        ],
         "packageRules": package_rules,
     }
 
