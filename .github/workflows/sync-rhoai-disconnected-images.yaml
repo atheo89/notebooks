@@ -1,0 +1,143 @@
+---
+name: Sync RHOAI disconnected workbench images
+
+"on":
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: RHDS notebooks release branch (must match ci/rhoai_disconnected_sync_map.yaml)
+        required: true
+        type: string
+        default: rhoai-3.6
+  push:
+    branches:
+      - rhoai-3.*
+    paths:
+      - manifests/rhoai/base/params.env
+
+jobs:
+  # Cross-repo write uses a PAT; GITHUB_TOKEN cannot open PRs on rhoai-additional-images.
+  sync-disconnected:
+    if: github.repository == 'red-hat-data-services/notebooks'
+    runs-on: ubuntu-26.04
+    concurrency:
+      group: sync-rhoai-disconnected-${{ github.event_name == 'workflow_dispatch' && inputs.target_branch || github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - name: Resolve notebooks branch
+        id: branch
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            nb_branch="${{ inputs.target_branch }}"
+          else
+            nb_branch="${{ github.ref_name }}"
+          fi
+          if [[ ! "${nb_branch}" =~ ^rhoai-[0-9]+\.[0-9]+$ ]]; then
+            echo "Unsupported branch: ${nb_branch}" >&2
+            exit 1
+          fi
+          echo "notebook_branch=${nb_branch}" >> "${GITHUB_OUTPUT}"
+          slug="${nb_branch//./-}"
+          echo "update_branch=ci/sync-disconnected-from-notebooks-${slug}" >> "${GITHUB_OUTPUT}"
+
+      - name: Checkout notebooks
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ steps.branch.outputs.notebook_branch }}
+          path: notebooks
+
+      - name: Validate sync token
+        env:
+          SYNC_TOKEN: ${{ secrets.RHOAI_ADDITIONAL_IMAGES_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SYNC_TOKEN}" ]]; then
+            echo "Missing repository secret RHOAI_ADDITIONAL_IMAGES_SYNC_TOKEN (PAT with contents + PR on rhoai-additional-images)." >&2
+            exit 1
+          fi
+
+      - name: Checkout rhoai-additional-images
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: red-hat-data-services/rhoai-additional-images
+          ref: ${{ steps.branch.outputs.notebook_branch }}
+          token: ${{ secrets.RHOAI_ADDITIONAL_IMAGES_SYNC_TOKEN }}
+          path: additional-images
+
+      - name: Setup uv and Python
+        uses: ./notebooks/.github/actions/setup-uv
+
+      - name: Sync disconnected YAML from params.env
+        id: sync
+        run: |
+          set -euo pipefail
+          cd notebooks
+          uv run scripts/sync_rhoai_disconnected_images.py \
+            --notebook-branch "${{ steps.branch.outputs.notebook_branch }}" \
+            --params manifests/rhoai/base/params.env \
+            --disconnected-yaml "../additional-images/rhoai-disconnected-images.yaml"
+          if git -C ../additional-images diff --quiet rhoai-disconnected-images.yaml; then
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Commit, push branch, open PR on rhoai-additional-images
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RHOAI_ADDITIONAL_IMAGES_SYNC_TOKEN }}
+          NOTEBOOK_SHA: ${{ github.sha }}
+          NOTEBOOK_BRANCH: ${{ steps.branch.outputs.notebook_branch }}
+          UPDATE_BRANCH: ${{ steps.branch.outputs.update_branch }}
+        working-directory: additional-images
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+
+          if git diff --quiet; then
+            echo "No file changes after sync; skipping PR."
+            exit 0
+          fi
+
+          git checkout -B "${UPDATE_BRANCH}"
+          git add rhoai-disconnected-images.yaml
+          git commit -m "chore(${NOTEBOOK_BRANCH}): sync workbench refs from notebooks params.env"
+
+          git fetch origin "${UPDATE_BRANCH}" || true
+          git push --force-with-lease -u origin "${UPDATE_BRANCH}"
+
+          existing_pr="$(gh pr list \
+            --repo red-hat-data-services/rhoai-additional-images \
+            --head "${UPDATE_BRANCH}" \
+            --base "${NOTEBOOK_BRANCH}" \
+            --state open \
+            --json number \
+            --jq '.[0].number // empty')"
+
+          if [[ -n "${existing_pr}" ]]; then
+            echo "Updated existing PR #${existing_pr} on rhoai-additional-images."
+            exit 0
+          fi
+
+          gh pr create \
+            --repo red-hat-data-services/rhoai-additional-images \
+            --title "chore(${NOTEBOOK_BRANCH}): sync disconnected workbench images from notebooks" \
+            --head "${UPDATE_BRANCH}" \
+            --base "${NOTEBOOK_BRANCH}" \
+            --body "$(cat <<EOF
+## Summary
+Refresh \`rhoai-disconnected-images.yaml\` workbench entries from [red-hat-data-services/notebooks](https://github.com/red-hat-data-services/notebooks) \`${NOTEBOOK_BRANCH}\` \`manifests/rhoai/base/params.env\` (tag@\`digest\` when present).
+
+Source commit: \`${NOTEBOOK_SHA}\`
+
+## Test plan
+- [ ] Diff matches params.env workbench digests for supported stream suffixes
+- [ ] oc-mirror / disconnected docs still parse the list entries
+
+Created by \`.github/workflows/sync-rhoai-disconnected-images.yaml\` on notebooks.
+EOF
+)"

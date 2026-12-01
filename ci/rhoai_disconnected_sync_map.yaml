@@ -1,0 +1,52 @@
+# Maps red-hat-data-services/notebooks release branches to
+# red-hat-data-services/rhoai-additional-images branches and params.env
+# stream suffixes (-ubi9-<suffix>) for workbench disconnected list sections.
+#
+# Used by scripts/sync_rhoai_disconnected_images.py and
+# .github/workflows/sync-rhoai-disconnected-images.yaml
+
+additional_images:
+  repository: red-hat-data-services/rhoai-additional-images
+  disconnected_file: rhoai-disconnected-images.yaml
+
+notebook_branches:
+  rhoai-3.3:
+    additional_images_branch: rhoai-3.3
+  rhoai-3.4:
+    additional_images_branch: rhoai-3.4
+  rhoai-3.5:
+    additional_images_branch: rhoai-3.5
+  rhoai-3.6:
+    additional_images_branch: rhoai-3.6
+  rhoai-3.7:
+    additional_images_branch: rhoai-3.7
+
+# Only sync odh-workbench* keys (jupyter + codeserver); never pipeline or th06 keys here.
+param_key_prefix: odh-workbench-
+
+# Params key suffix (after -ubi9-) → section in rhoai-disconnected-images.yaml
+stream_sections:
+  "3-7":
+    section_marker: "# 3.7:"
+    header_if_missing: "# 3.7: images"
+    insert_before_marker: "# 2025-2:"
+  "3-6":
+    section_marker: "# 3.6:"
+    header_if_missing: "# 3.6: images"
+    insert_before_marker: "# 2025-2:"
+  "3-5":
+    section_marker: "# 3.5:"
+    header_if_missing: "# 3.5: images"
+    insert_before_marker: "# 2025-2:"
+  "3-4":
+    section_marker: "# 3.4:"
+    header_if_missing: "# 3.4: images"
+    insert_before_marker: "# 2025-2:"
+  "2025-2":
+    section_marker: "# 2025-2:"
+    header_if_missing: "# 2025-2:"
+    insert_before_marker: "# Notebooks N-x images"
+  "2025-1":
+    section_marker: "# 2025-1:"
+    header_if_missing: "# 2025-1: images"
+    insert_before_marker: "# 3.4:"
