@@ -349,7 +349,9 @@ The Red Hat catalog uses `rhel9` in repository names, while the upstream ODH/par
 | `rhoai/odh-workbench-jupyter-minimal-cpu-py312-rhel9` | `odh-workbench-jupyter-minimal-cpu-py312-ubi9` | `rhel9` → `ubi9` |
 | `rhoai/odh-workbench-codeserver-datascience-cpu-py312-rhel9` | `odh-workbench-codeserver-datascience-cpu-py312-ubi9` | `rhel9` → `ubi9` |
 
-The `params.env` value format is `registry.redhat.io/rhoai/<catalog-repo-name>@sha256:<digest>` -- note the value still uses the `rhel9` catalog name, only the variable name on the left side uses `ubi9`.
+The `params.env` value format is usually `registry.redhat.io/rhoai/<catalog-repo-name>@sha256:<digest>`. For MintMaker-managed supported release streams (`*-ubi9-3-5`, `*-3-6`, `*-3-7` in [manifests/rhoai/base/params.env](manifests/rhoai/base/params.env)), pins use `registry.redhat.io/rhoai/<catalog-repo-name>:v<version>-<build-id>@sha256:<digest>` so Renovate can track z-stream tag promotions.
+
+The value still uses the `rhel9` catalog repository name; only the variable name on the left side uses `ubi9`. Backfill tags with `manifests/tools/backfill_rhoai_params_tags.py`.
 
 ## Scripting Tool
 

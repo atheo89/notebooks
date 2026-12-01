@@ -181,6 +181,7 @@ def _extract_repo_name(image_url: str) -> str:
 
     quay.io/.../odh-workbench-jupyter-minimal-cpu-py312-ubi9@sha256:abc → odh-workbench-jupyter-minimal-cpu-py312
     registry.redhat.io/rhoai/odh-workbench-...-py312-rhel9@sha256:abc  → odh-workbench-...-py312
+    registry.redhat.io/rhoai/...:v3.5.0-1786514915@sha256:abc           → same (tag stripped)
     quay.io/.../odh-pipeline-runtime-minimal-cpu-py312-ubi9:3.5_ea1    → odh-pipeline-runtime-minimal-cpu-py312
     """
     last = image_url.rsplit("/", maxsplit=1)[-1]

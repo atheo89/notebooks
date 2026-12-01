@@ -161,7 +161,7 @@ function get_rhoai_quay_fallback_image_url() {
         return 0
     fi
 
-    echo "${image_url}" | sed 's#^registry.redhat.io/rhoai/#quay.io/rhoai/#'
+    echo "${image_url}" | sed -e 's#^registry.redhat.io/rhoai/#quay.io/rhoai/#' -e 's#:[^@]*@#@#'
 }
 
 function check_image_variable_matches_name_and_commitref_and_size() {
